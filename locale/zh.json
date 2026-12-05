@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Web 服务重启",
+    "description": "在侧边栏底部添加重启按钮，用于重启本机 dsh web 服务。"
+  }
+}

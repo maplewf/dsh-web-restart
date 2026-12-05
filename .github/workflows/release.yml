@@ -1,0 +1,85 @@
+name: Release & publish plugin
+
+# 打版本 tag（如 v0.1.0）时：打包插件、生成并发布 DSH 插件市场索引到 GitHub Pages，
+# 并在 GitHub Releases 里附上 .tgz 包。也可手动触发（workflow_dispatch）重发布当前 commit。
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write   # 创建 GitHub Release
+  pages: write      # 部署到 GitHub Pages
+  id-token: write   # Pages 部署与 npm Trusted Publishing（OIDC）所需
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          # 注意：不要设置 registry-url —— 空 NODE_AUTH_TOKEN 会阻断 Trusted Publishing 的 OIDC 认证
+
+      # Trusted Publishing（OIDC 发布）需要 npm CLI >= 11.5.2；node 22 自带的是 npm 10.x
+      - name: Upgrade npm for trusted publishing
+        run: npm install -g npm@latest
+
+      # 防止 tag 与 package.json 版本不一致导致索引版本错乱
+      - name: Validate tag matches package version
+        if: github.ref_type == 'tag'
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          ver=$(node -p "require('./package.json').version")
+          if [ "$tag" != "$ver" ]; then
+            echo "::error::tag '$GITHUB_REF_NAME' 与 package.json 版本 '$ver' 不一致"
+            exit 1
+          fi
+
+      # 打包插件 bundle（dsh-web-restart-<version>.tgz）
+      - name: Pack the bundle
+        run: npm pack
+
+      # 发布到 npm registry（Trusted Publishing / OIDC，无 token）。
+      # 前提：npmjs.com 上该包已配置 Trusted Publisher 指向本仓库
+      #（首次发布需先在 npmjs.com 完成 OIDC 绑定；配置后打 tag 即可无人值守发布）。
+      # 仅打 tag 时发布；手动触发（workflow_dispatch）不会发 npm，避免重复版本号报错。
+      # 幂等：版本已在 npm 上时跳过，其余步骤（Pages/Release）照常执行。
+      - name: Publish to npm
+        if: github.ref_type == 'tag'
+        run: |
+          ver=$(node -p "require('./package.json').version")
+          if npm view dsh-web-restart@"$ver" version >/dev/null 2>&1; then
+            echo "dsh-web-restart@$ver 已存在于 npm，跳过发布"
+          else
+            npm publish --provenance --access public
+          fi
+
+      # 生成 site/index.json + site/icons/（git source，固定到本次提交 SHA）
+      - name: Generate plugin-market index
+        run: node scripts/generate-index.mjs
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+
+      # 把索引上传为 GitHub Pages 部署工件
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      # 创建 GitHub Release 并附上 .tgz 包
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: dsh-web-restart-*.tgz
+          generate_release_notes: true
+
+      # 部署到 GitHub Pages（仓库 Settings -> Pages -> Source 需选 "GitHub Actions"）
+      - name: Deploy to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Web service restart",
+    "description": "Adds a restart button to the sidebar footer that restarts the local dsh web service."
+  }
+}
