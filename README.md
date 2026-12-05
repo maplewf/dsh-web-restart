@@ -23,9 +23,11 @@
   一起杀掉；延迟（默认 2 秒）保证 JSON 响应先送达浏览器。
 - 鼠标移到重启按钮上时，按钮右上角浮现一个「配置」图标（收起栏则出现在左下角）；
   点击可在对话框中指定重启命令：**systemd 层级（用户级/系统级）**、目标 systemd 单元、
-  延迟秒数，并可预览将执行的完整 `systemd-run` 命令。保存后写入 **运行时覆盖**（只对
-  本进程生效，下次重启即清除）：点击「恢复默认」或调用 `action=configure&clear=1` 可
-  立即清除。打开确认对话框时，目标单元会显示当前生效值（配置默认值或运行时覆盖）。
+  延迟秒数，并可预览将执行的完整 `systemd-run` 命令。保存后写入 **运行时覆盖**，并持久化
+  到 DSH home 下的 `storages/dsh-web-restart/config.json`，重启 dsh web 后依然生效；
+  点击「恢复默认」或调用 `action=configure&clear=1` 可立即清除。打开确认对话框时，目标
+  单元会显示当前生效值（配置默认值或运行时覆盖）。
+- 重启失败时，按钮下方会显示失败的真实原因（如单元不存在、权限不足），便于排查。
 - systemd 层级决定命令使用哪个 systemd 管理器：`user`（默认，加 `--user`，操作本用户的
   服务）或 `system`（不加 `--user`，操作系统级服务）。系统级通常需要权限：`elevate` 为
   `auto`（默认）时，若进程不是 root，命令会自动以 `sudo -n` 提权（需本机已配置免密
@@ -52,8 +54,9 @@
   调度一次重启（按生效配置；`unit`/`scope`/`elevate` 为本次调用临时覆盖，不持久化）；
   `dryRun=1` 只回显将要执行的命令。
 - `action=configure[&unit=NAME|&delaySeconds=N|&scope=user|system|&elevate=auto|none|sudo|&clear=1]`：
-  设置运行时覆盖。字段缺省=保持当前值，空串=该字段重置为配置默认值，非法值返回 400；
-  `clear=1` 清除整个覆盖。
+  设置运行时覆盖并持久化到 `storages/dsh-web-restart/config.json`（下次启动自动加载）。
+  字段缺省=保持当前值，空串=该字段重置为配置默认值，非法值返回 400；
+  `clear=1` 清除整个覆盖。保存失败（如 DSH home 不可写）返回 500。
 - `action=cancel`：取消尚未触发的计时器。
 
 ## 说明

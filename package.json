@@ -1,6 +1,6 @@
 {
   "name": "dsh-web-restart",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "type": "module",
   "main": "index.js",
   "description": "Restart the local dsh web service from the Harness Web sidebar",

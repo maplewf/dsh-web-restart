@@ -30,10 +30,13 @@ restart the locally running `dsh web` systemd user service (default
 - Hovering the restart button reveals a **Config** icon at its top-right corner (bottom-left
   in the collapsed rail). Clicking it opens a dialog to specify the restart command: systemd
   scope (**user/system**), target unit, delay in seconds, and a live preview of the full
-  `systemd-run` command that will run. Saving writes a **runtime override** (effective only
-  for this process, cleared on next restart): click **Reset to default** or call
-  `action=configure&clear=1` to clear it immediately. When the confirm dialog opens, the
-  target unit shows the currently effective value (configured default or runtime override).
+  `systemd-run` command that will run. Saving writes a **runtime override** persisted to
+  `storages/dsh-web-restart/config.json` under the DSH home, so it survives the very restart
+  this plugin schedules; click **Reset to default** or call `action=configure&clear=1` to clear
+  it. When the confirm dialog opens, the target unit shows the currently effective value
+  (configured default or runtime override).
+- When a restart fails, the real reason (e.g. missing unit, insufficient privileges) is shown
+  under the button to help debugging.
 - The scope selects which systemd manager the commands use: `user` (default, adds `--user`,
   operates on your user services) or `system` (no `--user`, operates on system services).
   System scope usually needs privileges: with `elevate` set to `auto` (default) the commands
@@ -63,8 +66,10 @@ restart the locally running `dsh web` systemd user service (default
   schedules one restart (per effective config; `unit`/`scope`/`elevate` are per-call
   overrides, not persisted); `dryRun=1` only echoes the command that would run.
 - `action=configure[&unit=NAME|&delaySeconds=N|&scope=user|system|&elevate=auto|none|sudo|&clear=1]`:
-  sets a runtime override. Absent field = keep current value, empty string = reset that field
+  sets a runtime override and persists it to `storages/dsh-web-restart/config.json` (reloaded
+  on the next start). Absent field = keep current value, empty string = reset that field
   to its configured default, invalid values return 400; `clear=1` removes the whole override.
+  A failed write (e.g. unwritable DSH home) returns 500.
 - `action=cancel`: cancels the timer if it has not fired yet.
 
 ## Notes

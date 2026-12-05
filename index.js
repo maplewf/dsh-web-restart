@@ -7,12 +7,15 @@
  *
  * A runtime override (target unit / delay seconds / systemd scope / elevation)
  * can be set through the `configure` action and applies to the next restart
- * (button or tool) until reset; it lives in this process only, so a restart
- * clears it. The scope selects the systemd manager: `user` (default, --user) or
- * `system` (system units). System scope usually needs privileges: `elevate`
- * (auto/none/sudo) controls it — `auto` (default) prefixes the commands with
- * `sudo -n` when the process is not root, so a non-root `dsh web` can still
- * restart system units on machines with passwordless sudo.
+ * (button or tool) until reset. It is persisted to a small JSON state file
+ * under the DSH home (`storages/dsh-web-restart/config.json`) and reloaded at
+ * startup, so the configured values survive the very restart this plugin
+ * triggers instead of silently reverting to the row defaults. The scope
+ * selects the systemd manager: `user` (default, --user) or `system` (system
+ * units). System scope usually needs privileges: `elevate` (auto/none/sudo)
+ * controls it — `auto` (default) prefixes the commands with `sudo -n` when the
+ * process is not root, so a non-root `dsh web` can still restart system units
+ * on machines with passwordless sudo.
  *
  * Why a transient systemd timer: the dsh web process runs *inside* the unit it
  * restarts. The unit's default `KillMode=control-group` kills every process in
@@ -26,6 +29,9 @@
  */
 
 import { spawn } from "node:child_process";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 
 export const name = "dsh-web-restart";
 
@@ -120,6 +126,55 @@ function configPayload(settings, override) {
     override: override === null ? null : { ...override },
     effective: effectiveSettings(settings, override),
   };
+}
+
+/**
+ * State file that persists the runtime override across restarts, stored under
+ * the DSH home (`storages/` category, same convention as `dshPath("storages",
+ * ...)` in @deepseek-ai/dsh-home-paths) so the configured unit/delay/scope
+ * survive the very restart this plugin schedules. Kept dependency-free.
+ * @returns {string} absolute path of the state file.
+ */
+function stateFilePath() {
+  const home = process.env.DSH_HOME?.trim() || join(homedir(), ".dsh");
+  return join(home, "storages", "dsh-web-restart", "config.json");
+}
+
+/**
+ * Read the persisted override at startup. Missing or corrupt files yield no
+ * override (the row defaults apply); individual invalid fields are skipped.
+ * @returns {{unit?: string, delaySeconds?: number, scope?: string, elevate?: string} | null}
+ */
+function loadPersistedOverride() {
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(stateFilePath(), "utf8"));
+  } catch {
+    return null;
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const override = {};
+  if (typeof parsed.unit === "string" && isValidUnit(parsed.unit)) override.unit = parsed.unit;
+  if (Number.isInteger(parsed.delaySeconds)
+      && parsed.delaySeconds >= 0 && parsed.delaySeconds <= MAX_DELAY_SECONDS) {
+    override.delaySeconds = parsed.delaySeconds;
+  }
+  if (parsed.scope === "user" || parsed.scope === "system") override.scope = parsed.scope;
+  if (parsed.elevate === "auto" || parsed.elevate === "none" || parsed.elevate === "sudo") {
+    override.elevate = parsed.elevate;
+  }
+  return Object.keys(override).length > 0 ? override : null;
+}
+
+/**
+ * Write the override to the state file (a JSON `null` clears it). Throws when
+ * the DSH home is not writable, which the configure action reports as a 500.
+ * @param {{unit?: string, delaySeconds?: number, scope?: string, elevate?: string} | null} override - override to persist.
+ */
+function persistOverride(override) {
+  const file = stateFilePath();
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(override, null, 2)}\n`, "utf8");
 }
 
 /**
@@ -372,8 +427,12 @@ export function apply(ctx, config) {
   const logger = ctx.logger;
   /** Last scheduled restart in this process; only used by the cancel action. */
   let pending = null;
-  /** Runtime override set through `configure`; applies to the next restart. */
-  let override = null;
+  /** Runtime override set through `configure`, persisted across restarts. */
+  let override = loadPersistedOverride();
+  if (override !== null) {
+    logger?.info?.("[dsh-web-restart] loaded persisted override "
+      + JSON.stringify(override));
+  }
 
   /**
    * Handle one exact-route request.
@@ -404,6 +463,11 @@ export function apply(ctx, config) {
       const clear = url.searchParams.get("clear") === "1"
         || url.searchParams.get("clear") === "true";
       if (clear) {
+        try {
+          persistOverride(null);
+        } catch (error) {
+          return jsonResponse(failure(`配置保存失败：${error.message}`, 500), 500);
+        }
         override = null;
         return jsonResponse({ ok: true, ...configPayload(settings, override) });
       }
@@ -446,16 +510,22 @@ export function apply(ctx, config) {
       if (unit === undefined && delay === undefined && scope === undefined && elevate === undefined) {
         return jsonResponse({ ok: true, ...configPayload(settings, override) });
       }
-      override = { ...(override ?? {}) };
-      if (unit === null) delete override.unit;
-      else if (unit !== undefined) override.unit = unit;
-      if (delay === null) delete override.delaySeconds;
-      else if (delay !== undefined) override.delaySeconds = delay;
-      if (scope === null) delete override.scope;
-      else if (scope !== undefined) override.scope = scope;
-      if (elevate === null) delete override.elevate;
-      else if (elevate !== undefined) override.elevate = elevate;
-      if (Object.keys(override).length === 0) override = null;
+      const next = { ...(override ?? {}) };
+      if (unit === null) delete next.unit;
+      else if (unit !== undefined) next.unit = unit;
+      if (delay === null) delete next.delaySeconds;
+      else if (delay !== undefined) next.delaySeconds = delay;
+      if (scope === null) delete next.scope;
+      else if (scope !== undefined) next.scope = scope;
+      if (elevate === null) delete next.elevate;
+      else if (elevate !== undefined) next.elevate = elevate;
+      const nextOverride = Object.keys(next).length === 0 ? null : next;
+      try {
+        persistOverride(nextOverride);
+      } catch (error) {
+        return jsonResponse(failure(`配置保存失败：${error.message}`, 500), 500);
+      }
+      override = nextOverride;
       return jsonResponse({ ok: true, ...configPayload(settings, override) });
     }
 

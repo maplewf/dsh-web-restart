@@ -52,6 +52,7 @@ window.__ModuleLoader__.load({
         "config.error.delay": "延迟需为 0-120 的整数秒",
         "config.error.scope": "无效的 systemd 层级",
         "config.error.preview": "未返回命令",
+        "config.persistHint": "保存后写入本机配置文件，重启 dsh web 后依然生效",
       },
       en: {
         "action.label": "Restart web service",
@@ -80,6 +81,7 @@ window.__ModuleLoader__.load({
         "config.error.delay": "Delay must be an integer between 0 and 120",
         "config.error.scope": "Invalid systemd scope",
         "config.error.preview": "No command returned",
+        "config.persistHint": "Saved settings are written to a local file and survive dsh web restarts",
       },
     };
 
@@ -100,6 +102,8 @@ window.__ModuleLoader__.load({
       ".dswrsAction[data-wide=true]{width:100%;height:32px;padding:0 8px;justify-content:flex-start;margin-bottom:2px}",
       ".dswrsAction[data-wide=false]{width:36px;height:36px;border-radius:var(--dsw-radius-md)}",
       ".dswrsLabel{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+      ".dswrsFailure{box-sizing:border-box;width:100%;max-width:220px;padding:2px 0 4px;overflow-wrap:anywhere;",
+      "font-size:11px;line-height:14px;color:var(--dsw-alias-state-error-primary)}",
       ".dswrsAction:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}",
       ".dswrsAction:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}",
       ".dswrsAction:disabled{cursor:progress;opacity:.6}",
@@ -158,6 +162,7 @@ window.__ModuleLoader__.load({
       ".dswrsInput:focus{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-1px}",
       ".dswrsHint{font-size:12px;line-height:16px;color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary))}",
       ".dswrsError{font-size:12px;line-height:16px;color:var(--dsw-alias-state-error-primary)}",
+      ".dswrsPersistHint{margin-top:2px;opacity:.85}",
       ".dswrsPreview{margin-top:2px}.dswrsPreview .dswrsButton{align-self:flex-start}",
       ".dswrsScope{display:flex;gap:18px}",
       ".dswrsScopeOption{display:inline-flex;align-items:center;gap:6px;font-size:13px;line-height:18px;color:var(--dsw-alias-label-primary);cursor:pointer}",
@@ -704,6 +709,7 @@ window.__ModuleLoader__.load({
                 previewError !== null ? h("span", { className: "dswrsError" }, previewError) : null,
               ),
               error !== null ? h("span", { className: "dswrsError" }, error) : null,
+              h("span", { className: "dswrsHint dswrsPersistHint" }, t("config.persistHint")),
             ),
             h(
               "div",
@@ -748,6 +754,8 @@ window.__ModuleLoader__.load({
       const [configOpen, setConfigOpen] = React.useState(false);
       /** Effective unit/delay read from the Host when the config dialog opens. */
       const [configDefaults, setConfigDefaults] = React.useState(null);
+      /** Real failure reason from the Host route, shown under the action. */
+      const [failure, setFailure] = React.useState(null);
       const pollTimer = React.useRef(null);
       const triggerRef = React.useRef(null);
       /** Instance id of the process that accepted the schedule request. */
@@ -829,6 +837,7 @@ window.__ModuleLoader__.load({
        * @returns {Promise<void>} resolves after the poll loop starts.
        */
       const scheduleRestart = async () => {
+        setFailure(null);
         setPhase("pending");
         try {
           const result = await request({ action: "schedule" });
@@ -838,6 +847,7 @@ window.__ModuleLoader__.load({
         } catch (error) {
           clearPolling();
           setPhase("error");
+          setFailure(error?.message ?? String(error));
         }
       };
 
@@ -900,6 +910,17 @@ window.__ModuleLoader__.load({
             h(CogGlyph),
           ),
         ),
+        phase === "error" && failure !== null
+          ? h(
+              "div",
+              {
+                className: "dswrsFailure",
+                role: "alert",
+                title: failure,
+              },
+              failure,
+            )
+          : null,
         open
           ? h(RestartDialog, {
               t,
