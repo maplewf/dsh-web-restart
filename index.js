@@ -256,7 +256,9 @@ function runCapture(command, args) {
       stdout,
       stderr: signal === null ? stderr : `${stderr}signal ${signal}`,
     }));
-    child.unref();
+    /* No child.unref(): every caller awaits this promise, and unref would let
+       the event loop drain — and the process exit — before the child's exit
+       event fires, leaving the promise unsettled. */
   });
 }
 
@@ -308,8 +310,44 @@ function failure(message, status) {
 }
 
 /**
+ * Human label of the systemd manager a scope targets.
+ * @param {{ scope: string }} settings - resolved or effective settings.
+ * @returns {string} "系统单元" for system scope, "用户单元" otherwise.
+ */
+function scopeUnitLabel(settings) {
+  return settings.scope === "system" ? "系统单元" : "用户单元";
+}
+
+/**
+ * Probe the OTHER systemd manager read-only (no elevation, harmless) to see
+ * whether the unit exists there; used to turn a scope mismatch into an
+ * actionable hint instead of a raw failure.
+ * @param {{ unit: string, scope: string }} settings - resolved or effective settings.
+ * @returns {Promise<{ ok: false, status: number, error: string } | null>}
+ *   an actionable failure when the unit lives in the other manager, else null.
+ */
+async function otherScopeHint(settings) {
+  const otherScope = settings.scope === "system" ? "user" : "system";
+  const probe = await runCapture("systemctl", [
+    ...(otherScope === "system" ? [] : ["--user"]),
+    "show", "-p", "LoadState", "--value", settings.unit,
+  ]);
+  if (!probe.ok) return null;
+  const state = probe.stdout.trim();
+  if (state === "not-found" || state === "") return null;
+  const label = otherScope === "system" ? "系统级" : "用户级";
+  return failure(
+    `检测到 ${settings.unit} 是${label}单元；请在配置对话框把「systemd 层级」改为「${label}」后重试`,
+    400,
+  );
+}
+
+/**
  * Confirm that the configured unit is a live unit before scheduling a
- * timer that would otherwise fail silently in the background.
+ * timer that would otherwise fail silently in the background. When the
+ * unit is missing from the configured manager, probe the other manager
+ * and return an actionable scope hint (e.g. the unit is a system-level
+ * service while the plugin defaults to user scope).
  * @param {{ unit: string, scope: string, elevate: string }} settings - resolved or effective settings.
  * @returns {Promise<{ ok: true } | { ok: false, status: number, error: string }>} check result.
  */
@@ -319,13 +357,20 @@ async function checkUnit(settings) {
     ...scopeUserArgs(settings),
     "show", "-p", "LoadState", "--value", settings.unit,
   ]);
+  const missing = !probe.ok
+    || probe.stdout.trim() === "not-found"
+    || probe.stdout.trim() === "";
+  if (missing) {
+    const hint = await otherScopeHint(settings);
+    if (hint !== null) return hint;
+  }
   if (!probe.ok) {
     const detail = probe.stderr.trim() || probe.error || "unknown error";
-    return failure(`无法查询 systemd 用户单元 ${settings.unit}：${detail}`, 503);
+    return failure(`无法查询 systemd ${scopeUnitLabel(settings)} ${settings.unit}：${detail}`, 503);
   }
   const state = probe.stdout.trim();
   if (state === "not-found" || state === "") {
-    return failure(`systemd 用户单元不存在：${settings.unit}`, 404);
+    return failure(`systemd ${scopeUnitLabel(settings)}不存在：${settings.unit}`, 404);
   }
   return { ok: true };
 }

@@ -36,7 +36,9 @@ restart the locally running `dsh web` systemd user service (default
   it. When the confirm dialog opens, the target unit shows the currently effective value
   (configured default or runtime override).
 - When a restart fails, the real reason (e.g. missing unit, insufficient privileges) is shown
-  under the button to help debugging.
+  under the button to help debugging. If the unit is not found in the configured scope but
+  exists in the other one (e.g. a system-level service while the plugin is set to user scope),
+  the plugin detects it and tells you to switch the scope before retrying.
 - The scope selects which systemd manager the commands use: `user` (default, adds `--user`,
   operates on your user services) or `system` (no `--user`, operates on system services).
   System scope usually needs privileges: with `elevate` set to `auto` (default) the commands
