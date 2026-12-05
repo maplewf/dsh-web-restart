@@ -2,20 +2,15 @@
 # The `dsh.client` declaration in package.json makes the web app load its
 # ./client bundle as the browser half (sidebar footer restart button).
 #
-# config.unit        systemd unit that runs `dsh web`
-# config.delaySeconds how far ahead the restart is scheduled (lets the HTTP
-#                     response and the browser confirmation reach the client)
-# config.scope        systemd manager to use: `user` (--user, default) or
-#                     `system` (system units)
-# config.elevate      elevation for system scope: `auto` (default; uses `sudo -n`
-#                     when the process is not root), `none`, or `sudo`
-# config.tool         expose the same operation as the `restart_dsh_web` tool
+# config.command       free-form restart command; empty uses the built-in
+#                      `systemctl --user restart deepseek-harness-web.service`
+# config.delaySeconds  how far ahead the restart is scheduled (lets the HTTP
+#                      response and the browser confirmation reach the client)
+# config.tool          expose the same operation as the `restart_dsh_web` tool
 - insert:
     - id: web-restart
       name: dsh-web-restart
       config:
-        unit: deepseek-harness-web.service
+        command: ""
         delaySeconds: 2
-        scope: user
-        elevate: auto
         tool: true

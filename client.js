@@ -31,26 +31,21 @@ window.__ModuleLoader__.load({
         "action.done": "已重启，正在刷新…",
         "action.error": "重启失败，点击重试",
         "dialog.title": "重启 Web 服务",
-        "dialog.description": "将重启本机 dsh web 服务（{unit}）。页面会短暂断开，服务恢复后自动重新连接并刷新页面。",
+        "dialog.description": "将重启本机 dsh web 服务。页面会短暂断开，服务恢复后自动重新连接并刷新页面。",
         "dialog.cancel": "取消",
         "dialog.confirm": "确认重启",
         "dialog.close": "关闭",
         "config.title": "配置重启命令",
-        "config.scopeLabel": "systemd 层级",
-        "config.scopeHint": "用户级：重启本用户的服务；系统级：重启系统服务（通常需要 root 或授权）",
-        "config.scopeUser": "用户级",
-        "config.scopeSystem": "系统级",
-        "config.unitLabel": "目标 systemd 单元",
-        "config.unitHint": "留空使用默认单元",
+        "config.commandLabel": "自定义重启命令",
+        "config.commandHint": "留空使用默认命令（systemctl --user restart deepseek-harness-web.service）；填写的命令会在延迟后执行，支持任意 shell 语法（如 sudo systemctl restart dsh-web.service）",
         "config.delayLabel": "重启延迟（秒）",
         "config.delayHint": "0-120；留空保持默认",
         "config.preview": "预览命令",
         "config.previewLabel": "将执行的命令",
         "config.reset": "恢复默认",
         "config.save": "保存",
-        "config.error.unit": "单元名含非法字符（仅允许字母、数字、._@:-）",
+        "config.error.command": "命令过长（最多 2000 字符）",
         "config.error.delay": "延迟需为 0-120 的整数秒",
-        "config.error.scope": "无效的 systemd 层级",
         "config.error.preview": "未返回命令",
         "config.persistHint": "保存后写入本机配置文件，重启 dsh web 后依然生效",
       },
@@ -60,26 +55,21 @@ window.__ModuleLoader__.load({
         "action.done": "Restarted, reloading…",
         "action.error": "Restart failed, click to retry",
         "dialog.title": "Restart web service",
-        "dialog.description": "This restarts the local dsh web service ({unit}). The page disconnects briefly, then reconnects and reloads automatically once the service is back.",
+        "dialog.description": "This restarts the local dsh web service. The page disconnects briefly, then reconnects and reloads automatically once the service is back.",
         "dialog.cancel": "Cancel",
         "dialog.confirm": "Restart",
         "dialog.close": "Close",
         "config.title": "Configure restart command",
-        "config.scopeLabel": "Systemd scope",
-        "config.scopeHint": "User: restarts your own services; System: restarts system services (usually needs root or polkit).",
-        "config.scopeUser": "User",
-        "config.scopeSystem": "System",
-        "config.unitLabel": "Target systemd unit",
-        "config.unitHint": "Leave empty to use the default unit",
+        "config.commandLabel": "Custom restart command",
+        "config.commandHint": "Leave empty to use the default (systemctl --user restart deepseek-harness-web.service); the command runs after the delay and accepts any shell syntax (e.g. sudo systemctl restart dsh-web.service)",
         "config.delayLabel": "Restart delay (seconds)",
         "config.delayHint": "0-120; leave empty to keep the default",
         "config.preview": "Preview command",
         "config.previewLabel": "Command that will run",
         "config.reset": "Reset to defaults",
         "config.save": "Save",
-        "config.error.unit": "Unit contains invalid characters (letters, digits, ._@:- only)",
+        "config.error.command": "Command is too long (max 2000 characters)",
         "config.error.delay": "Delay must be an integer between 0 and 120",
-        "config.error.scope": "Invalid systemd scope",
         "config.error.preview": "No command returned",
         "config.persistHint": "Saved settings are written to a local file and survive dsh web restarts",
       },
@@ -164,9 +154,6 @@ window.__ModuleLoader__.load({
       ".dswrsError{font-size:12px;line-height:16px;color:var(--dsw-alias-state-error-primary)}",
       ".dswrsPersistHint{margin-top:2px;opacity:.85}",
       ".dswrsPreview{margin-top:2px}.dswrsPreview .dswrsButton{align-self:flex-start}",
-      ".dswrsScope{display:flex;gap:18px}",
-      ".dswrsScopeOption{display:inline-flex;align-items:center;gap:6px;font-size:13px;line-height:18px;color:var(--dsw-alias-label-primary);cursor:pointer}",
-      ".dswrsScopeOption input{margin:0;accent-color:var(--dsw-alias-state-business-primary)}",
       ".dswrsCode{box-sizing:border-box;margin:8px 0 0;padding:8px 10px;border:1px solid var(--dsw-alias-border-l3);",
       "border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);",
       "font-family:var(--dsh-font-family-mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:12px;line-height:18px;",
@@ -274,7 +261,7 @@ window.__ModuleLoader__.load({
      * Confirmation dialog, mirroring the shipped Modal primitive: fixed overlay,
      * centred panel, initial focus on the safe action, Escape and mask dismissal,
      * and a two-stop Tab cycle.
-     * @param {{ t: Function, unit: string, onCancel: Function, onConfirm: Function }} props - dialog inputs.
+     * @param {{ t: Function, onCancel: Function, onConfirm: Function }} props - dialog inputs.
      * @returns {object|null} React element.
      */
     function RestartDialog(props) {
@@ -358,7 +345,7 @@ window.__ModuleLoader__.load({
             h(
               "p",
               { className: "dswrsDescription" },
-              t("dialog.description").replace("{unit}", props.unit),
+              t("dialog.description"),
             ),
           ),
           h(
@@ -437,37 +424,35 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** Unit-name validation shared with the Host route; mirrors index.js. */
-    const UNIT_NAME_RE = /^[A-Za-z0-9._@:-]+$/;
+    /** Max length of a user-supplied restart command (mirrors index.js). */
+    const MAX_COMMAND_LENGTH = 2000;
     const MAX_DELAY_SECONDS = 120;
-    const DEFAULT_UNIT = "deepseek-harness-web.service";
     const DEFAULT_DELAY_SECONDS = 2;
     /** Title element id shared by the config dialog's aria-labelledby. */
     const CONFIG_TITLE_ID = "dswrsConfigTitle";
 
     /**
-     * Configuration dialog for the restart command: target unit, delay, and a
-     * read-only preview of the exact systemd-run command a restart would run.
-     * Values are written to the Host as a runtime override (applies to the next
-     * restart until reset); an empty unit or delay falls back to the configured
-     * defaults. Arbitrary shell commands are deliberately not accepted.
-     * @param {{ t: Function, defaults: {unit: string, delaySeconds: number, scope: string}|null, onClose: Function }} props - dialog inputs.
+     * Configuration dialog for the restart command: a free-form command and a
+     * delay, plus a read-only preview of the exact systemd-run invocation a
+     * restart would run. Values are written to the Host as a runtime override
+     * (applies to the next restart until reset); an empty command falls back to
+     * the configured default, an empty delay keeps the default.
+     * @param {{ t: Function, defaults: {command: string, delaySeconds: number}|null, onClose: Function }} props - dialog inputs.
      * @returns {object|null} React element.
      */
     function ConfigDialog(props) {
       const t = props.t;
       const dialogRef = React.useRef(null);
-      const unitRef = React.useRef(null);
-      const [unit, setUnit] = React.useState(props.defaults?.unit ?? DEFAULT_UNIT);
+      const commandRef = React.useRef(null);
+      const [command, setCommand] = React.useState(props.defaults?.command ?? "");
       const [delay, setDelay] = React.useState(String(props.defaults?.delaySeconds ?? DEFAULT_DELAY_SECONDS));
-      const [scope, setScope] = React.useState(props.defaults?.scope ?? "user");
       const [preview, setPreview] = React.useState(null);
       const [previewError, setPreviewError] = React.useState(null);
       const [error, setError] = React.useState(null);
       const [saving, setSaving] = React.useState(false);
 
       React.useEffect(() => {
-        if (unitRef.current !== null) unitRef.current.focus();
+        if (commandRef.current !== null) commandRef.current.focus();
       }, []);
 
       if (props.defaults === null) return null;
@@ -513,15 +498,15 @@ window.__ModuleLoader__.load({
       const onPreview = async () => {
         setPreview(null);
         setPreviewError(null);
-        const params = { action: "schedule", dryRun: "1", scope };
-        const trimmedUnit = unit.trim();
-        if (trimmedUnit !== "") params.unit = trimmedUnit;
+        const params = { action: "schedule", dryRun: "1" };
+        const trimmedCommand = command.trim();
+        if (trimmedCommand !== "") params.command = trimmedCommand;
         if (delayValid) params.delaySeconds = String(delayNumber);
         try {
           const result = await request(params);
-          const command = result?.command;
-          if (typeof command === "string") setPreview(command);
-          else if (Array.isArray(command)) setPreview(command.join(" "));
+          const previewCommand = result?.command;
+          if (typeof previewCommand === "string") setPreview(previewCommand);
+          else if (Array.isArray(previewCommand)) setPreview(previewCommand.join(" "));
           else setPreviewError(t("config.error.preview"));
         } catch (err) {
           setPreviewError(err?.message ?? String(err));
@@ -530,9 +515,9 @@ window.__ModuleLoader__.load({
 
       /** Persist the entered values as a runtime override, then close. */
       const onSave = async () => {
-        const trimmedUnit = unit.trim();
-        if (trimmedUnit !== "" && !UNIT_NAME_RE.test(trimmedUnit)) {
-          setError(t("config.error.unit"));
+        const trimmedCommand = command.trim();
+        if (trimmedCommand.length > MAX_COMMAND_LENGTH) {
+          setError(t("config.error.command"));
           return;
         }
         if (delay.trim() !== "" && !delayValid) {
@@ -544,9 +529,8 @@ window.__ModuleLoader__.load({
         try {
           await request({
             action: "configure",
-            unit: trimmedUnit,
+            command: trimmedCommand,
             delaySeconds: delay.trim() === "" ? "" : String(delayNumber),
-            scope,
           });
           props.onClose();
         } catch (err) {
@@ -616,60 +600,20 @@ window.__ModuleLoader__.load({
               h(
                 "div",
                 { className: "dswrsField" },
-                h("span", { className: "dswrsFieldLabel" }, t("config.scopeLabel")),
-                h(
-                  "div",
-                  { className: "dswrsScope" },
-                  h(
-                    "label",
-                    { className: "dswrsScopeOption" },
-                    h("input", {
-                      type: "radio",
-                      name: "dswrsScope",
-                      value: "user",
-                      checked: scope === "user",
-                      onChange: () => {
-                        setScope("user");
-                        clearPreview();
-                      },
-                    }),
-                    h("span", null, t("config.scopeUser")),
-                  ),
-                  h(
-                    "label",
-                    { className: "dswrsScopeOption" },
-                    h("input", {
-                      type: "radio",
-                      name: "dswrsScope",
-                      value: "system",
-                      checked: scope === "system",
-                      onChange: () => {
-                        setScope("system");
-                        clearPreview();
-                      },
-                    }),
-                    h("span", null, t("config.scopeSystem")),
-                  ),
-                ),
-                h("span", { className: "dswrsHint" }, t("config.scopeHint")),
-              ),
-              h(
-                "div",
-                { className: "dswrsField" },
-                h("label", { className: "dswrsFieldLabel", htmlFor: "dswrsUnit" }, t("config.unitLabel")),
+                h("label", { className: "dswrsFieldLabel", htmlFor: "dswrsCommand" }, t("config.commandLabel")),
                 h("input", {
-                  id: "dswrsUnit",
-                  ref: unitRef,
+                  id: "dswrsCommand",
+                  ref: commandRef,
                   type: "text",
                   className: "dswrsInput",
-                  value: unit,
+                  value: command,
                   spellCheck: false,
                   onChange: (event) => {
-                    setUnit(event.target.value);
+                    setCommand(event.target.value);
                     clearPreview();
                   },
                 }),
-                h("span", { className: "dswrsHint" }, t("config.unitHint")),
+                h("span", { className: "dswrsHint" }, t("config.commandHint")),
               ),
               h(
                 "div",
@@ -750,9 +694,8 @@ window.__ModuleLoader__.load({
       const wide = props.wide !== false;
       const [phase, setPhase] = React.useState("idle");
       const [open, setOpen] = React.useState(false);
-      const [unit, setUnit] = React.useState("deepseek-harness-web.service");
       const [configOpen, setConfigOpen] = React.useState(false);
-      /** Effective unit/delay read from the Host when the config dialog opens. */
+      /** Effective command/delay read from the Host when the config dialog opens. */
       const [configDefaults, setConfigDefaults] = React.useState(null);
       /** Real failure reason from the Host route, shown under the action. */
       const [failure, setFailure] = React.useState(null);
@@ -777,14 +720,13 @@ window.__ModuleLoader__.load({
 
       /** Open the config dialog, prefilling it with the effective settings. */
       const openConfig = async () => {
-        let defaults = { unit: DEFAULT_UNIT, delaySeconds: DEFAULT_DELAY_SECONDS, scope: "user" };
+        let defaults = { command: "", delaySeconds: DEFAULT_DELAY_SECONDS };
         try {
           const status = await request({ action: "status" });
           const effective = status?.effective ?? {};
           defaults = {
-            unit: effective.unit ?? status?.config?.unit ?? DEFAULT_UNIT,
+            command: effective.command ?? status?.config?.command ?? "",
             delaySeconds: effective.delaySeconds ?? status?.config?.delaySeconds ?? DEFAULT_DELAY_SECONDS,
-            scope: effective.scope ?? status?.config?.scope ?? "user",
           };
         } catch {
           /* Host unreachable: open with the plugin defaults. */
@@ -811,7 +753,6 @@ window.__ModuleLoader__.load({
           try {
             const status = await request({ action: "status" });
             const current = status?.instanceId;
-            if (typeof status?.unit === "string") setUnit(status.unit);
             if (typeof current === "string" && baseline.current !== null && current !== baseline.current) {
               setPhase("done");
               /* Deliberately not tied to this component: the reload must also
@@ -842,7 +783,6 @@ window.__ModuleLoader__.load({
         try {
           const result = await request({ action: "schedule" });
           if (typeof result?.instanceId === "string") baseline.current = result.instanceId;
-          if (typeof result?.unit === "string") setUnit(result.unit);
           startPolling();
         } catch (error) {
           clearPolling();
@@ -858,12 +798,6 @@ window.__ModuleLoader__.load({
 
       const onTrigger = () => {
         if (phase === "pending") return;
-        /* Show the effective unit (a runtime override may have been set). */
-        void request({ action: "status" })
-          .then((status) => {
-            if (typeof status?.unit === "string") setUnit(status.unit);
-          })
-          .catch(() => {});
         setOpen(true);
       };
 
@@ -924,7 +858,6 @@ window.__ModuleLoader__.load({
         open
           ? h(RestartDialog, {
               t,
-              unit,
               onCancel: closeDialog,
               onConfirm,
             })
